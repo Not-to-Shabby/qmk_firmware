@@ -37,6 +37,8 @@
 #    include "audio.h"
 #endif
 
+#include "print.h"  // For debug output
+
 #if defined(BACKLIGHT_ENABLE)
 #    include "backlight.h"
 #endif
@@ -277,9 +279,18 @@ __attribute__((weak)) bool via_command_kb(uint8_t *data, uint8_t length) {
 }
 
 void raw_hid_receive(uint8_t *data, uint8_t length) {
+#ifdef CONSOLE_ENABLE
+    uprintf("[VIA] raw_hid_receive: cmd=0x%02X len=%d\n", data[0], length);
+#endif
 #ifdef VIA_OPENRGB_HYBRID
+#ifdef CONSOLE_ENABLE
+    uprintf("[VIA] is_orgb_mode=%d\n", is_orgb_mode);
+#endif
     if (is_orgb_mode) {
 #ifdef OPENRGB_ENABLE
+#ifdef CONSOLE_ENABLE
+        uprintf("[VIA] Routing to OpenRGB handler\n");
+#endif
         orgb_raw_hid_receive(data, length);
 #endif      
         return;

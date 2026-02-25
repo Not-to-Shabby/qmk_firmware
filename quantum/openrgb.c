@@ -26,6 +26,7 @@
 #include "string.h"
 #include "keymap_introspection.h"
 #include <color.h>
+#include "print.h"  // For debug output
 
 #if !defined(OPENRGB_DIRECT_MODE_STARTUP_RED)
 #    define OPENRGB_DIRECT_MODE_STARTUP_RED 0
@@ -43,6 +44,7 @@
 RGB g_openrgb_direct_mode_colors[RGB_MATRIX_LED_COUNT] = {[0 ... RGB_MATRIX_LED_COUNT - 1] = {OPENRGB_DIRECT_MODE_STARTUP_GREEN, OPENRGB_DIRECT_MODE_STARTUP_RED, OPENRGB_DIRECT_MODE_STARTUP_BLUE}};
 #endif
 
+#ifndef OPENRGB_DIRECT_MODE_ONLY
 static const uint8_t openrgb_rgb_matrix_effects_indexes[]           = {
     1, // OPENRGB
     2, // SOLID COLOR
@@ -177,6 +179,8 @@ static const uint8_t openrgb_rgb_matrix_effects_indexes[]           = {
     45,
 #endif
 };
+#endif // OPENRGB_DIRECT_MODE_ONLY
+
 static uint8_t raw_hid_buffer[RAW_EPSIZE];
 #ifdef VIA_OPENRGB_HYBRID
 void orgb_raw_hid_receive(uint8_t *data, uint8_t length) {
@@ -184,34 +188,69 @@ void orgb_raw_hid_receive(uint8_t *data, uint8_t length) {
 #ifndef VIA_OPENRGB_HYBRID
 void raw_hid_receive(uint8_t *data, uint8_t length) {
 #endif
+#ifdef CONSOLE_ENABLE
+    uprintf("[ORGB] raw_hid_receive: cmd=0x%02X len=%d\n", data[0], length);
+#endif
     switch (*data) {
         case OPENRGB_GET_PROTOCOL_VERSION:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_PROTOCOL_VERSION (returning 0x%02X)\n", OPENRGB_PROTOCOL_VERSION);
+#endif
             openrgb_get_protocol_version();
             break;
         case OPENRGB_GET_QMK_VERSION:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_QMK_VERSION\n");
+#endif
             openrgb_get_qmk_version();
             break;
         case OPENRGB_GET_DEVICE_INFO:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_DEVICE_INFO (LED_COUNT=%d)\n", RGB_MATRIX_LED_COUNT);
+#endif
             openrgb_get_device_info();
             break;
         case OPENRGB_GET_MODE_INFO:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_MODE_INFO\n");
+#endif
             openrgb_get_mode_info();
             break;
         case OPENRGB_GET_LED_INFO:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_LED_INFO\n");
+#endif
             openrgb_get_led_info(data);
             break;
         case OPENRGB_GET_ENABLED_MODES:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] GET_ENABLED_MODES\n");
+#endif
             openrgb_get_enabled_modes();
             break;
 
         case OPENRGB_SET_MODE:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] SET_MODE\n");
+#endif
             openrgb_set_mode(data);
             break;
         case OPENRGB_DIRECT_MODE_SET_SINGLE_LED:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] SET_SINGLE_LED: led=%d\n", data[1]);
+#endif
             openrgb_direct_mode_set_single_led(data);
             break;
         case OPENRGB_DIRECT_MODE_SET_LEDS:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] SET_LEDS: count=%d\n", data[1]);
+#endif
             openrgb_direct_mode_set_leds(data);
+            break;
+        default:
+#ifdef CONSOLE_ENABLE
+            uprintf("[ORGB] UNKNOWN CMD: 0x%02X\n", *data);
+#endif
             break;
     }
 
@@ -326,10 +365,15 @@ void openrgb_get_led_info(uint8_t *data) {
 }
 void openrgb_get_enabled_modes(void) {
     raw_hid_buffer[0] = OPENRGB_GET_ENABLED_MODES;
+#ifdef OPENRGB_DIRECT_MODE_ONLY
+    // Only report Direct mode (index 1) - hides all other effects from OpenRGB
+    raw_hid_buffer[1] = 1;  // OPENRGB Direct mode only
+#else
     const uint8_t size = sizeof openrgb_rgb_matrix_effects_indexes / sizeof openrgb_rgb_matrix_effects_indexes[0];
     for (int i = 0; i < size; i++) {
         raw_hid_buffer[i + 1] = openrgb_rgb_matrix_effects_indexes[i];
     }
+#endif
 }
 
 void openrgb_set_mode(uint8_t *data) {
@@ -342,6 +386,17 @@ void openrgb_set_mode(uint8_t *data) {
 
     raw_hid_buffer[0] = OPENRGB_SET_MODE;
 
+#ifdef OPENRGB_DIRECT_MODE_ONLY
+    // Ignore mode changes - always stay in Direct mode
+    // This prevents the Devices tab from breaking plugins
+    // Just update HSV and speed, but force Direct mode
+    (void)mode;  // Suppress unused variable warning
+    (void)save;
+    rgb_matrix_mode_noeeprom(RGB_MATRIX_OPENRGB_DIRECT);
+    rgb_matrix_set_speed_noeeprom(speed);
+    rgb_matrix_sethsv_noeeprom(h, s, v);
+    raw_hid_buffer[RAW_EPSIZE - 2] = OPENRGB_SUCCESS;
+#else
     if (h > 255 || s > 255 || v > 255 || mode >= RGB_MATRIX_EFFECT_MAX || speed > 255) {
         raw_hid_buffer[RAW_EPSIZE - 2] = OPENRGB_FAILURE;
         return;
@@ -359,6 +414,7 @@ void openrgb_set_mode(uint8_t *data) {
     }
 
     raw_hid_buffer[RAW_EPSIZE - 2] = OPENRGB_SUCCESS;
+#endif
 }
 void openrgb_direct_mode_set_single_led(uint8_t *data) {
     const uint8_t led = data[1];
